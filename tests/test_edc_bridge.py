@@ -71,13 +71,32 @@ def test_default_ambient_low_temp_flagged_as_a_bridge_note():
     assert any("record_low_c" in n and "default" in n for n in notes)
 
 
-def test_multiple_distinct_inverter_models_unsupported():
+def test_two_inverters_without_roles_unsupported():
     project = duracell_400a_half_home()
     project.inverters.append(
         InverterSpec(manufacturer="SolarEdge", model="SE7600H", quantity=1, continuous_ac_w=7600, continuous_ac_a=31.7)
     )
-    with pytest.raises(EdcBridgeError, match="Multiple distinct inverter models"):
+    with pytest.raises(EdcBridgeError, match="explicit role"):
         project_input_to_edc_form(project, "multi-inv-1")
+
+
+def test_two_inverters_with_pv_and_ess_roles_both_map_through():
+    project = duracell_400a_half_home()
+    project.inverters[0].role = "pv"
+    project.inverters.append(
+        InverterSpec(
+            manufacturer="SolarEdge",
+            model="SE7600H",
+            quantity=1,
+            continuous_ac_w=7600,
+            continuous_ac_a=31.7,
+            role="ess",
+        )
+    )
+    form, notes = project_input_to_edc_form(project, "ac-coupled-roles-1")
+    assert form["pv_system"]["inverter_manufacturer"] == "Duracell Power Center"
+    assert form["battery_energy_storage"]["ess_inverter_manufacturer"] == "SolarEdge"
+    assert form["battery_energy_storage"]["ess_inverter_model"] == "SE7600H"
 
 
 def test_multiple_distinct_module_types_unsupported():
@@ -109,7 +128,7 @@ def test_multiple_module_and_inverter_problems_reported_together():
     with pytest.raises(EdcBridgeError) as exc_info:
         project_input_to_edc_form(project, "multi-both-1")
     message = str(exc_info.value)
-    assert "Multiple distinct inverter models" in message
+    assert "explicit role" in message
     assert "Multiple distinct module types" in message
 
 

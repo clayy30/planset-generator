@@ -60,9 +60,9 @@ def test_incomplete_project_lands_in_needs_information():
 
 
 def test_unsupported_topology_is_explicitly_unresolved_not_approximated():
-    """Multiple distinct inverter models: the bridge must refuse, and the
-    project must land in NEEDS_INFORMATION with the exact reason, never
-    silently compile against just one of the two inverters.
+    """Two distinct inverter models with no role assigned: the bridge must
+    refuse, and the project must land in NEEDS_INFORMATION with the exact
+    reason, never silently compile against just one of the two inverters.
     """
     from backend.app.models import InverterSpec
 
@@ -73,7 +73,7 @@ def test_unsupported_topology_is_explicitly_unresolved_not_approximated():
     rec = _fresh_record(project, "wf-unsupported-1")
     rec = compile_project(rec, edc_client=InProcessEdcClient())
     assert rec.workflow_state is WorkflowState.NEEDS_INFORMATION
-    assert any("Multiple distinct inverter models" in item for item in rec.compile.missing_checklist)
+    assert any("explicit role" in item for item in rec.compile.missing_checklist)
     assert not is_release_ready(rec)
 
 

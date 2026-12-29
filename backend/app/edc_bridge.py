@@ -117,31 +117,67 @@ def project_input_to_edc_form(project: ProjectInput, project_id: str) -> tuple[d
         )
     module = next((m for m in project.modules if m.quantity), None)
 
-    # ---- inverters: the EDC represents exactly one inverter model ----
-    distinct_inverters = {(i.manufacturer, i.model) for i in project.inverters if i.quantity}
-    if len(distinct_inverters) > 1:
+    # ---- inverters: the EDC represents one PV inverter, optionally plus
+    # one distinct AC-coupled ESS inverter/gateway. Same model, multiple
+    # units, is always fine (inverter_quantity). Two distinct models are
+    # only representable when both are given an explicit role ('pv' /
+    # 'ess') - there is no way to infer which physical unit is which from
+    # manufacturer/model text alone, and guessing wrong would silently
+    # misrepresent the topology.
+    active_inverters = [i for i in project.inverters if i.quantity]
+    distinct_inverters = {(i.manufacturer, i.model) for i in active_inverters}
+    pv_inverter: Optional[Any] = None
+    ess_inverter: Optional[Any] = None
+
+    if len(distinct_inverters) == 0:
+        pass
+    elif len(distinct_inverters) == 1:
+        pv_inverter = active_inverters[0]
+    elif len(distinct_inverters) == 2:
+        roles = {i.role for i in active_inverters}
+        by_role = {i.role: i for i in active_inverters}
+        if roles == {"pv", "ess"}:
+            pv_inverter = by_role["pv"]
+            ess_inverter = by_role["ess"]
+        else:
+            unsupported.append(
+                f"Two distinct inverter models ({', '.join(f'{mfr} {mdl}' for mfr, mdl in sorted(distinct_inverters))}) "
+                "are present without both being given an explicit role ('pv' and 'ess') - which one is the PV "
+                "inverter and which is the AC-coupled ESS inverter/gateway can't be inferred from manufacturer/model "
+                "text. Set InverterSpec.role on each, or combine them if this is actually one hybrid unit."
+            )
+    else:
         unsupported.append(
-            f"Multiple distinct inverter models ({', '.join(f'{mfr} {mdl}' for mfr, mdl in sorted(distinct_inverters))}) "
-            "are present, but the EDC represents exactly one inverter model per design (same model, multiple units, "
-            "is fine). Split this into separate EDC-compiled sub-designs, or wait for multi-inverter support."
+            f"{len(distinct_inverters)} distinct inverter models are present, but the EDC represents at most "
+            "two (one PV inverter, one AC-coupled ESS inverter). Split this into separate EDC-compiled "
+            "sub-designs, or wait for broader multi-inverter support."
         )
-    inverter = next((i for i in project.inverters if i.quantity), None)
 
     inverter_edc_type = None
     inverter_max_voc = None
-    if inverter and not distinct_inverters - {(inverter.manufacturer, inverter.model)}:
+    if pv_inverter is not None:
         inverter_edc_type, inverter_max_voc = _inverter_edc_type_and_max_voc(
-            inverter.manufacturer, inverter.model, inverter.max_voc
+            pv_inverter.manufacturer, pv_inverter.model, pv_inverter.max_voc
         )
         if inverter_edc_type is None:
             unsupported.append(
-                f"'{inverter.manufacturer} {inverter.model}' is not in the materials catalog, so its inverter "
+                f"'{pv_inverter.manufacturer} {pv_inverter.model}' is not in the materials catalog, so its inverter "
                 "topology (string / microinverter / hybrid / power optimizer) cannot be determined without "
                 "guessing. Add it to materials_catalog.py with a 'topology' value, or correct the manufacturer/model."
             )
 
+    if ess_inverter is not None:
+        ess_edc_type, _ = _inverter_edc_type_and_max_voc(ess_inverter.manufacturer, ess_inverter.model, ess_inverter.max_voc)
+        if ess_edc_type is None:
+            unsupported.append(
+                f"ESS inverter/gateway '{ess_inverter.manufacturer} {ess_inverter.model}' is not in the materials "
+                "catalog - cannot confirm it's a real, verified product rather than a typo."
+            )
+
     if unsupported:
         raise EdcBridgeError("Cannot compile through the EDC:\n- " + "\n- ".join(unsupported))
+
+    inverter = pv_inverter
 
     # ---- stringing: uniform vs. heterogeneous (string_groups) ----
     modules_per_string = None
@@ -216,8 +252,8 @@ def project_input_to_edc_form(project: ProjectInput, project_id: str) -> tuple[d
         "location": None,
         "indoor_outdoor": None,
         "backup_configuration": _backup_mode_to_edc(project.service.backup_mode.value),
-        "ess_inverter_manufacturer": None,
-        "ess_inverter_model": None,
+        "ess_inverter_manufacturer": ess_inverter.manufacturer if ess_inverter else None,
+        "ess_inverter_model": ess_inverter.model if ess_inverter else None,
     }
 
     interconnection_method, load_side, supply_side = _interconnection_to_edc(project.service.interconnection.value)

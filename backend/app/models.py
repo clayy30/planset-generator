@@ -166,6 +166,14 @@ class InverterSpec(BaseModel):
     max_parallel: int = 1
     ne_ma: str = "NEMA 3R"
     listing: str = "UL 1741"
+    role: Optional[str] = Field(
+        default=None,
+        description=(
+            "'pv' or 'ess', only meaningful (and only required) when more than one distinct inverter model "
+            "is present - an AC-coupled system's separate PV inverter and ESS inverter/gateway. A single "
+            "inverter model needs no role; it's unambiguous. Never inferred from manufacturer/model text."
+        ),
+    )
 
 
 class BatterySpec(BaseModel):
