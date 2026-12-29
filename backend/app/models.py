@@ -166,6 +166,14 @@ class InverterSpec(BaseModel):
     max_parallel: int = 1
     ne_ma: str = "NEMA 3R"
     listing: str = "UL 1741"
+    role: Optional[str] = Field(
+        default=None,
+        description=(
+            "'pv' or 'ess', only meaningful (and only required) when more than one distinct inverter model "
+            "is present - an AC-coupled system's separate PV inverter and ESS inverter/gateway. A single "
+            "inverter model needs no role; it's unambiguous. Never inferred from manufacturer/model text."
+        ),
+    )
 
 
 class BatterySpec(BaseModel):
@@ -268,8 +276,63 @@ class ProjectInput(BaseModel):
         return v
 
 
+class WorkflowState(str, Enum):
+    """Intake -> Needs information -> Compiled -> Engineering review ->
+    Approved -> Permit packet. See workflow.py for the transition logic;
+    these are just the state names.
+    """
+
+    INTAKE = "intake"
+    NEEDS_INFORMATION = "needs_information"
+    COMPILED = "compiled"
+    ENGINEERING_REVIEW = "engineering_review"
+    APPROVED = "approved"
+    PERMIT_PACKET = "permit_packet"
+
+
+class CompileRecord(BaseModel):
+    """What the last compile attempt through the EDC found, for this
+    project's content at the time (input_hash). Always present once a
+    compile has been attempted, even when it failed - the missing_checklist
+    is the point of this record on a failed/incomplete compile.
+    """
+
+    compiled_at: str
+    input_hash: str
+    edc_schema_version: Optional[str] = None
+    architecture: Optional[str] = None
+    overall_status: Optional[str] = None
+    missing_checklist: list[str] = Field(default_factory=list)
+    bridge_notes: list[str] = Field(default_factory=list)
+    edm_snapshot: Optional[dict] = None
+
+
+class ApprovalRecord(BaseModel):
+    """A human engineering reviewer's sign-off on one specific input_hash.
+    Only valid while the project's current content hashes to the same
+    value - any edit after approval must invalidate this, never silently
+    carry stale approval onto changed data.
+    """
+
+    approved_by: str
+    approved_at: str
+    input_hash: str
+    revision: int
+
+
+class OutputManifestEntry(BaseModel):
+    name: str
+    sha256: str
+    generated_at: str
+
+
 class ProjectRecord(BaseModel):
     id: str
     created_at: str
     updated_at: str
     project: ProjectInput
+    revision: int = 0
+    workflow_state: WorkflowState = WorkflowState.INTAKE
+    compile: Optional[CompileRecord] = None
+    approval: Optional[ApprovalRecord] = None
+    output_manifest: list[OutputManifestEntry] = Field(default_factory=list)
