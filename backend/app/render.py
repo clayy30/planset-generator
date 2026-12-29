@@ -36,6 +36,9 @@ def _env() -> Environment:
 def build_context(
     project: ProjectInput,
     appendix: AppendixPackage | None = None,
+    review_draft: bool = False,
+    review_checklist: list[str] | None = None,
+    workflow_state: str | None = None,
 ) -> dict[str, Any]:
     totals = compute_system(project)
     structural = compute_structural(project)
@@ -151,6 +154,9 @@ def build_context(
 
     return {
         "project": project,
+        "review_draft": review_draft,
+        "review_checklist": review_checklist or [],
+        "workflow_state": workflow_state,
         "meta": meta,
         "addr": addr,
         "full_address": full_address,
@@ -192,6 +198,9 @@ def render_planset_html(
     project: ProjectInput,
     project_id: str | None = None,
     build_spec_appendix: bool = True,
+    review_draft: bool = False,
+    review_checklist: list[str] | None = None,
+    workflow_state: str | None = None,
 ) -> str:
     env = _env()
     tmpl = env.get_template("planset.html")
@@ -203,7 +212,13 @@ def render_planset_html(
         import uuid
 
         appendix = build_appendix(project, str(uuid.uuid4())[:8])
-    ctx = build_context(project, appendix=appendix)
+    ctx = build_context(
+        project,
+        appendix=appendix,
+        review_draft=review_draft,
+        review_checklist=review_checklist,
+        workflow_state=workflow_state,
+    )
     # SVG must not be HTML-escaped
     ctx["svg_roof"] = Markup(ctx["structural"].svg_roof)
     ctx["svg_attachment"] = Markup(ctx["structural"].svg_attachment)

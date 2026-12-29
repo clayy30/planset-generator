@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .models import ProjectInput, ProjectRecord
+from .models import ProjectInput, ProjectRecord, WorkflowState
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data" / "projects"
 OUTPUT_DIR = Path(__file__).resolve().parents[2] / "output"
@@ -35,6 +35,7 @@ def list_projects() -> list[dict]:
                     "customer_name": data["project"]["meta"]["customer_name"],
                     "updated_at": data["updated_at"],
                     "address": data["project"]["meta"]["address"].get("line1", ""),
+                    "workflow_state": data.get("workflow_state", "intake"),
                 }
             )
         except Exception:
@@ -51,6 +52,13 @@ def get_project(project_id: str) -> ProjectRecord | None:
 
 
 def save_project(project: ProjectInput, project_id: str | None = None) -> ProjectRecord:
+    """Saves project content, preserving workflow/compile/approval history
+    on an existing record - overwriting it here (rather than resetting to
+    defaults on every save) would silently wipe an approval or compile
+    result on an unrelated field edit. Use workflow.invalidate_if_stale()
+    after this when the content may have actually changed; this function
+    alone only persists, it never decides staleness.
+    """
     _ensure()
     pid = project_id or str(uuid.uuid4())
     existing = get_project(pid) if project_id else None
@@ -59,8 +67,25 @@ def save_project(project: ProjectInput, project_id: str | None = None) -> Projec
         created_at=existing.created_at if existing else _now(),
         updated_at=_now(),
         project=project,
+        revision=existing.revision if existing else 0,
+        workflow_state=existing.workflow_state if existing else WorkflowState.INTAKE,
+        compile=existing.compile if existing else None,
+        approval=existing.approval if existing else None,
+        output_manifest=existing.output_manifest if existing else [],
     )
     (DATA_DIR / f"{pid}.json").write_text(rec.model_dump_json(indent=2))
+    return rec
+
+
+def save_project_record(rec: ProjectRecord) -> ProjectRecord:
+    """Persists a ProjectRecord whose workflow/compile/approval fields have
+    already been computed by workflow.py - unlike save_project(), this
+    writes exactly what's given, since the caller (not this module) is
+    responsible for the state transition.
+    """
+    _ensure()
+    rec.updated_at = _now()
+    (DATA_DIR / f"{rec.id}.json").write_text(rec.model_dump_json(indent=2))
     return rec
 
 

@@ -320,6 +320,42 @@
 </head>
 <body>
 
+{% if review_draft %}
+{# ===================== REVIEW DRAFT BANNER ===================== #}
+<section class="sheet" id="REVIEW-DRAFT" style="border: 10px solid #b00000; display:flex; align-items:center; justify-content:center;">
+  <div style="max-width: 14in; text-align:center;">
+    <div style="font-size: 36pt; font-weight: 900; color:#b00000; letter-spacing: 2px; margin-bottom: 8px;">
+      ENGINEERING REVIEW DRAFT
+    </div>
+    <div style="font-size: 16pt; font-weight: 700; color:#b00000; margin-bottom: 4px;">
+      NOT FOR CONSTRUCTION, PERMIT SUBMISSION, OR CUSTOMER RELEASE
+    </div>
+    <div style="font-size: 10pt; color:#444; margin-bottom: 24px;">
+      Workflow status: <strong>{{ workflow_state or 'unknown' }}</strong> &middot; generated {{ generated }}
+    </div>
+    <div style="text-align:left; border: 2px solid #b00000; border-radius: 6px; padding: 16px 20px; background:#fff6f6;">
+      <div style="font-weight:700; font-size:11pt; margin-bottom:10px; color:#b00000;">
+        EXACT ITEMS BLOCKING RELEASE ({{ review_checklist|length }})
+      </div>
+      {% if review_checklist %}
+      <ol style="margin:0; padding-left: 20px; font-size: 9pt; line-height: 1.6;">
+        {% for item in review_checklist %}
+        <li>{{ item }}</li>
+        {% endfor %}
+      </ol>
+      {% else %}
+      <div style="font-size: 9pt;">No specific items on file - this project has not been compiled/approved. Run it through the Electrical Design Compiler and engineering review before release.</div>
+      {% endif %}
+    </div>
+    <div style="font-size: 8pt; color:#777; margin-top: 16px;">
+      Everything on the following sheets is a preview built from the data on file as of this moment. It has not been
+      validated as complete or correct. Do not issue, submit, or sign any sheet from this packet until the items above
+      are resolved and an engineering reviewer has approved the current revision.
+    </div>
+  </div>
+</section>
+{% endif %}
+
 {# ===================== PV-0 COVER ===================== #}
 <section class="sheet" id="PV-0">
   <div class="banner">
