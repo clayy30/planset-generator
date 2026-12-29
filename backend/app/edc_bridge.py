@@ -21,7 +21,7 @@ from __future__ import annotations
 import re
 from typing import Any, Optional
 
-from .materials_catalog import find_inverter
+from .materials_catalog import INVERTERS
 from .models import ProjectInput
 
 # EDC's InverterType enum values (app/models/enums.py in pv-electrical-design-engine)
@@ -81,8 +81,34 @@ def _parse_nec_edition(governing_codes: list[str]) -> Optional[str]:
     return None
 
 
+def _strict_find_inverter(manufacturer: str, model: str) -> Optional[dict[str, Any]]:
+    """Exact manufacturer match, plus a model match that's either exact or
+    a whole-string containment in either direction (so "FlexBoss21 /
+    IV-16000-HYB-AW" still matches the catalog's "FlexBoss21") - but never
+    materials_catalog's own find_inverter(), whose fuzzy keyword scoring
+    is tuned for UI autocomplete suggestions and will match a fabricated
+    product name against a real catalog entry on nothing more than an
+    incidental shared word across *different* manufacturers (e.g.
+    "Imaginary Micro 9000" fuzzy-matching Enphase's microinverter on the
+    keyword "micro"). This bridge needs to know the manufacturer/model it
+    was given is a real, verified product - a loose match here would
+    silently substitute the wrong equipment's electrical specs.
+    """
+    mfr = manufacturer.strip().lower()
+    mdl = model.strip().lower()
+    candidates = [it for it in INVERTERS if it.get("manufacturer", "").strip().lower() == mfr]
+    for item in candidates:
+        if item.get("model", "").strip().lower() == mdl:
+            return item
+    for item in candidates:
+        item_mdl = item.get("model", "").strip().lower()
+        if item_mdl and (item_mdl in mdl or mdl in item_mdl):
+            return item
+    return None
+
+
 def _inverter_edc_type_and_max_voc(manufacturer: str, model: str, catalog_max_voc: float | None) -> tuple[Optional[str], Optional[float]]:
-    hit = find_inverter(f"{manufacturer} {model}")
+    hit = _strict_find_inverter(manufacturer, model)
     if not hit:
         return None, catalog_max_voc
     edc_type = _CATALOG_TOPOLOGY_TO_EDC_TYPE.get(hit.get("topology", ""))
