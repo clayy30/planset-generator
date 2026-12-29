@@ -10,3 +10,6 @@ aiofiles==24.1.0
 pvlib>=0.11.0
 schemdraw>=0.19
 pytest>=8.0
+# EDC (pv-electrical-design-engine) is a separate service; this is the
+# HTTP client dependency for calling it, not a package import of it.
+httpx>=0.27
