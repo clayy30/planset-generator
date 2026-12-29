@@ -270,13 +270,82 @@ def api_import_lumen(payload: dict):
     return result
 
 
+@app.post("/api/import/edm")
+def api_import_edm(payload: dict):
+    """Import an Electrical Design Compiler (EDC) export -> create planset project + optional generate.
+
+    Body: the raw 9-file EDM export bundle (as returned verbatim by the EDC's
+    GET /engineering-model/{project_id}), or a wrapper:
+    { "bundle": <that same 9-file dict>, "generate": true,
+      "customer_name": "...", "company": "...", "designer": "..." }
+
+    Unlike /api/import/lumen, this never fills engineering gaps with
+    defaults: if the EDM is missing data a planset field has no safe
+    default for, this returns 400 naming exactly what's missing.
+    """
+    from .edm_bridge import EdmImportError, edm_bundle_to_project_input
+
+    generate = True
+    customer_name = company = designer = None
+    bundle = payload
+    if isinstance(payload, dict) and "bundle" in payload and isinstance(payload["bundle"], dict):
+        bundle = payload["bundle"]
+        generate = bool(payload.get("generate", True))
+        customer_name = payload.get("customer_name")
+        company = payload.get("company")
+        designer = payload.get("designer")
+
+    try:
+        project = edm_bundle_to_project_input(
+            bundle, customer_name=customer_name, company=company, designer=designer
+        )
+    except EdmImportError as e:
+        raise HTTPException(400, f"EDM import failed: {e}") from e
+
+    rec = storage.save_project(project)
+    result = {
+        "ok": True,
+        "project_id": rec.id,
+        "customer": rec.project.meta.customer_name,
+        "address": rec.project.meta.address.line1,
+        "url_open": f"/?project={rec.id}",
+        "url_api": f"/api/projects/{rec.id}",
+        "url_planset": f"/api/projects/{rec.id}/planset",
+        "warnings": [],
+    }
+
+    if generate:
+        from .equipment_lib import appendix_to_dict, build_appendix
+
+        html = render_planset_html(rec.project, project_id=rec.id, build_spec_appendix=True)
+        path = storage.write_output(rec.id, html)
+        pkg = build_appendix(rec.project, rec.id)
+        totals = compute_system(rec.project)
+        result.update(
+            {
+                "generated": True,
+                "path": str(path),
+                "url_planset": f"/api/projects/{rec.id}/planset",
+                "warnings": totals.warnings,
+                "quality_flags": totals.quality_flags,
+                "appendix": appendix_to_dict(pkg),
+            }
+        )
+    else:
+        result["generated"] = False
+
+    return result
+
+
 @app.get("/api/bridge/info")
 def api_bridge_info():
     return {
         "ok": True,
         "lumen_import": "/api/import/lumen",
+        "lumen_accepts": "Lumen ProposalProject JSON",
+        "edm_import": "/api/import/edm",
+        "edm_accepts": "Electrical Design Compiler export bundle (GET /engineering-model/{project_id})",
         "method": "POST",
-        "accepts": "Lumen ProposalProject JSON",
         "returns": "planset project_id + planset HTML URL",
         "materials": "/api/materials",
         "cors": "open for local studio integration",
